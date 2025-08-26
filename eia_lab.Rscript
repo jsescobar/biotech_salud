@@ -1,0 +1,75 @@
+# Curso: Biotecnología en Salud
+# Módulo: Microbioma y Salud
+# Laboratorio computacional
+# Fecha: 10/02/2025
+
+
+# Cargar librerías ----
+library(phyloseq)
+library(BiodiversityR)
+library(ggplot2)
+library(microViz)
+
+# Cargar datos ----
+
+# OTU table
+eia_otu <- import_mothur(mothur_shared_file=file.path("C:/Documentos Disco D/Vidarium/Teaching/EIA 2025/mothur_analysis/lab2025.trim.contigs.good.unique.good.filter.unique.precluster.denovo.vsearch.opti_mcc.shared"))
+
+# Taxonomy table
+eia_tax = read.table("C:/Documentos Disco D/Vidarium/Teaching/EIA 2025/mothur_analysis/eia_tax.taxonomy", sep = "\t", header = T)
+
+# Metadata
+eia_meta <- read.delim("C:/Documentos Disco D/Vidarium/Teaching/EIA 2025/mothur_analysis/eia.metadata")
+rownames(eia_meta) <- eia_meta$ID
+
+# Convertir a matriz
+taxmat = as.matrix(eia_tax[,-1]) #Remove ID
+rownames(taxmat) <- eia_tax$ID
+taxmat = tax_table(taxmat)
+
+# reference clustering
+taxmat <- taxmat[rownames(taxmat) %in% rownames(eia_otu),]
+
+# Create the phyloseq object
+eia.ps <- phyloseq(otu_table(eia_otu, taxa_are_rows=TRUE), tax_table(taxmat), sample_data(eia_meta))
+
+
+# Calcular diversidad alfa ----
+eia_richness = diversityresult(x = t(otu_table(eia.ps)), index = "richness", method = "each site")
+eia_shannon = diversityresult(x = t(otu_table(eia.ps)), index = "Shannon", method = "each site")
+eia_evenness = diversityresult(x = t(otu_table(eia.ps)), index = "Jevenness", method = "each site")
+
+eia_alphadiv <- cbind(eia_richness, eia_shannon, eia_evenness, Animal = sample_data(eia.ps)$Animal, Time = sample_data(eia.ps)$Time, Treatment = sample_data(eia.ps)$Treatment)
+
+# Plots
+ggplot(eia_alphadiv, aes(x=Treatment, y=richness)) +
+  geom_boxplot(aes(fill = Time))
+
+ggplot(eia_alphadiv, aes(x=Treatment, y=Shannon)) +
+  geom_boxplot(aes(fill = Time))
+
+ggplot(eia_alphadiv, aes(x=Treatment, y=Jevenness)) +
+  geom_boxplot(aes(fill = Time))
+
+# Hypothesis testing
+summary(lm(eia_alphadiv$richness ~ eia_alphadiv$Treatment * eia_alphadiv$Time))
+summary(lm(eia_alphadiv$Shannon ~ eia_alphadiv$Treatment * eia_alphadiv$Time))
+summary(lm(eia_alphadiv$Jevenness ~ eia_alphadiv$Treatment * eia_alphadiv$Time))
+
+
+# Calcular diversidad beta ----
+eia.ps %>%
+  dist_calc("bray") %>%
+  ord_calc() %>%
+  ord_plot(colour = "Treatment", shape = "Time", alpha=0.8, size=3)
+
+# Hypothesis testing
+eia.ps_dist <- dist_calc(eia.ps, dist = "bray")
+
+eia.ps_dist %>%
+  dist_permanova(
+    seed = 1234, # for set.seed to ensure reproducibility of random process
+    n_processes = 1, n_perms = 999, # you should use at least 999!
+    variables = c("Treatment", "Time"),
+    interactions = "Treatment * Time"
+  )
